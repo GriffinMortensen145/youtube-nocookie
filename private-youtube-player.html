@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Private Video Player</title>
+<style>
+:root{color-scheme:dark;font-family:system-ui,sans-serif;background:#101216;color:#f2f4f8}*{box-sizing:border-box}body{margin:0;min-height:100vh}main{max-width:1050px;margin:auto;padding:clamp(16px,4vw,48px)}h1{font-size:clamp(24px,4vw,36px);margin:0 0 8px;letter-spacing:-.04em}p{color:#aab3c1;line-height:1.5}form,.toolbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}form{margin:26px 0 16px}input,button{font:inherit;border:1px solid #3b4251;border-radius:9px;padding:11px 14px;background:#202630;color:inherit}input{flex:1;min-width:190px}button{cursor:pointer;font-weight:600}button:disabled{opacity:.45;cursor:not-allowed}button.primary{background:#bbd8ff;color:#15243a;border-color:#bbd8ff}button:focus-visible,input:focus-visible{outline:3px solid #8ebaff;outline-offset:3px}#stage{position:relative;background:#000;aspect-ratio:16/9;border-radius:12px;overflow:hidden;display:grid;place-items:center}iframe{width:100%;height:100%;border:0;display:block}#placeholder{color:#aab3c1;text-align:center;padding:20px}#stage:fullscreen{width:100%;height:100%;border-radius:0;aspect-ratio:auto}#stage:fullscreen iframe{width:100%;height:100%}.toolbar{margin-top:12px}#fulltools{display:none;position:absolute;top:12px;right:12px;z-index:2;gap:8px}#stage:fullscreen:not(.locked) #fulltools{display:flex}#stage.locked{cursor:none}#stage.locked iframe{pointer-events:none}#notice{display:none;position:absolute;z-index:3;top:16px;left:50%;transform:translateX(-50%);background:#202630ed;color:white;padding:10px 15px;border-radius:8px;pointer-events:none;white-space:nowrap;font-size:14px}#stage.locked #notice{display:block;animation:fade 3s forwards}@keyframes fade{0%,65%{opacity:1}100%{opacity:0}}#status{min-height:1.5em;font-size:14px}small{color:#aab3c1;line-height:1.5;display:block} [hidden]{display:none!important}
+</style>
+</head>
+<body><main>
+<h1>Private Video Player</h1>
+<p>Watch a YouTube video in privacy-enhanced mode with optional fullscreen mouse lock.</p>
+<form id="form"><input id="url" type="text" aria-label="YouTube URL or video ID" placeholder="Paste a YouTube video link" required><button class="primary" type="submit">Load video</button></form>
+<div id="stage" tabindex="-1" aria-label="Video player">
+<div id="placeholder">Paste a YouTube link above to start.</div>
+<iframe id="player" title="YouTube video" hidden allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+<div id="fulltools"><button id="lockInFull" type="button">Lock mouse</button><button id="exitFull" type="button">Exit fullscreen</button></div>
+<div id="notice">Mouse locked · Press Esc to release</div>
+</div>
+<div class="toolbar"><button id="fullscreen" disabled>Fullscreen</button><button id="both" class="primary" disabled>Fullscreen + mouse lock</button></div>
+<p id="status" role="status" aria-live="polite">Ready.</p>
+<small>Mouse lock is optional. Start playing first, then activate it. Press Esc to release the mouse and use the video controls again. YouTube still delivers the video directly and may collect some data. This is not an ad blocker or an anonymous proxy.</small>
+<small id="fileWarning" hidden>Local file mode: YouTube may refuse playback (error 153). Serve this HTML over HTTP or HTTPS instead.</small>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const stage=$('stage'), player=$('player'), status=$('status');
+const validId=/^[A-Za-z0-9_-]{11}$/;
+function videoId(raw){
+  const s=raw.trim();
+  if(validId.test(s)) return s;
+  try{
+    const u=new URL(/^[a-z][a-z0-9+.-]*:/i.test(s)?s:'https://'+s);
+    if(!['http:','https:'].includes(u.protocol))return null;
+    const host=u.hostname.toLowerCase();
+    const p=u.pathname.split('/').filter(Boolean);
+    let id=null;
+    if(host==='youtu.be') id=p[0];
+    else if(['youtube.com','www.youtube.com','m.youtube.com','music.youtube.com','youtube-nocookie.com','www.youtube-nocookie.com'].includes(host)){
+      if(p[0]==='watch')id=u.searchParams.get('v');
+      else if(['embed','shorts','live','v'].includes(p[0]))id=p[1];
+    }
+    return validId.test(id||'')?id:null;
+  }catch{return null;}
+}
+$('form').addEventListener('submit',e=>{
+  e.preventDefault();
+  const id=videoId($('url').value);
+  if(!id){status.textContent='Enter a valid YouTube video link or 11-character video ID.';return;}
+  player.src='https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&playsinline=1';
+  $('placeholder').hidden=true;player.hidden=false;
+  $('fullscreen').disabled=false;$('both').disabled=false;
+  status.textContent='Video loaded into the privacy-enhanced player. Press Play if needed.';
+});
+function release(){if(document.pointerLockElement===stage)document.exitPointerLock();}
+function lock(){
+  if(!stage.requestPointerLock){status.textContent='Pointer lock is not supported by this browser.';return;}
+  try{const result=stage.requestPointerLock();if(result?.catch)result.catch(()=>{status.textContent='Mouse lock was not permitted. You can still use fullscreen.';});}
+  catch{status.textContent='Mouse lock is unavailable.';}
+}
+function full(){
+  if(!stage.requestFullscreen){release();status.textContent='Fullscreen is not supported.';return;}
+  try{stage.requestFullscreen().catch(()=>{release();status.textContent='Fullscreen was not permitted.';});}
+  catch{release();status.textContent='Fullscreen is unavailable.';}
+}
+$('fullscreen').onclick=full;
+$('both').onclick=()=>{lock();full();}; // Pointer lock must be requested before fullscreen consumes user activation.
+$('lockInFull').onclick=lock;
+$('exitFull').onclick=()=>{release();if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});};
+document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===stage;
+  stage.classList.toggle('locked',locked);
+  status.textContent=locked?'Mouse locked. Press Esc to release.':'Mouse released. Video controls are available.';
+  if(locked)stage.focus({preventScroll:true});
+});
+document.addEventListener('pointerlockerror',()=>{status.textContent='Mouse lock was not permitted by the browser.';});
+document.addEventListener('fullscreenchange',()=>{if(document.fullscreenElement!==stage)release();});
+window.addEventListener('blur',release);
+if(location.protocol==='file:')$('fileWarning').hidden=false;
+</script></body></html>
